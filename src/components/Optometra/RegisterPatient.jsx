@@ -3,39 +3,48 @@ import { supabase } from '../../api/supabase';
 import {
   Box,
   Button,
-  FormControl,
-  FormLabel,
   Input,
   Select,
   Textarea,
   SimpleGrid,
   useColorModeValue,
-  useColorMode,
-  Heading,
   useToast,
   HStack,
+  Stack,
   Text,
-  VStack,
   Flex,
-  FormErrorMessage,
-  Icon,
-  Container,
   Switch,
-  Alert,
-  AlertIcon,
-  AlertDescription,
   Checkbox,
   Collapse,
 } from '@chakra-ui/react';
 import { useNavigate } from 'react-router-dom';
 import PhoneInput from 'react-phone-input-2';
 import 'react-phone-input-2/lib/style.css';
-import { FaEye } from 'react-icons/fa';
-import { User, MapPin, Cake, Stethoscope, ShieldCheck } from 'lucide-react';
+import { Users, CircleCheck, Stamp } from 'lucide-react';
 import { useAuth } from '../AuthContext';
-import SmartHeader from '../header/SmartHeader';
 
 const ACCENT = '#00A88E';
+
+const INK = '#16231F';
+const AMBER = '#F2C94C';
+const RED = '#D64545';
+const FONT_HEAD = "'Bricolage Grotesque', 'Segoe UI', system-ui, sans-serif";
+const FONT_NUM = "'DM Mono', ui-monospace, Menlo, monospace";
+
+// Cédula ecuatoriana: verificación suave (solo informa, nunca bloquea el guardado,
+// porque también se registran pacientes con pasaporte u otro documento).
+const cedulaOk = (c) => {
+  if (!/^\d{10}$/.test(c)) return false;
+  const prov = Number(c.slice(0, 2));
+  if (prov < 1 || prov > 24 || Number(c[2]) > 5) return false;
+  let s = 0;
+  for (let i = 0; i < 9; i++) {
+    let v = Number(c[i]) * (i % 2 === 0 ? 2 : 1);
+    if (v > 9) v -= 9;
+    s += v;
+  }
+  return (10 - (s % 10)) % 10 === Number(c[9]);
+};
 
 const getTodayDate = () => new Date().toISOString().split('T')[0];
 
@@ -54,7 +63,38 @@ const calculateAge = (birthdate) => {
   return age >= 0 ? age : '';
 };
 
+const useFonts = () => {
+  useEffect(() => {
+    if (document.getElementById('algora-home-fonts')) return;
+    const l = document.createElement('link');
+    l.id = 'algora-home-fonts';
+    l.rel = 'stylesheet';
+    l.href = 'https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=DM+Mono:wght@400;500&family=Caveat:wght@500;700&display=swap';
+    document.head.appendChild(l);
+  }, []);
+};
+
+// Campo escrito directamente sobre la ficha: sin caja, solo una línea punteada.
+const Field = ({ label, name, type = 'text', value, onChange, onBlur, error, required, big, mono, max, placeholder, hint }) => (
+  <Box>
+    <Text fontSize="13px" color="#5B6763" mb="2px">{label}{required ? ' *' : ''}</Text>
+    <Input
+      name={name} type={type} value={value} onChange={onChange} onBlur={onBlur} max={max} placeholder={placeholder}
+      variant="unstyled" color={INK} h={big ? { base: '60px', lg: '52px' } : { base: '46px', lg: '42px' }} px={0} borderRadius={0}
+      fontFamily={big ? FONT_HEAD : mono ? FONT_NUM : undefined}
+      fontWeight={big ? 800 : 400} letterSpacing={big ? '-0.03em' : undefined}
+      fontSize={big ? { base: '30px', md: '46px', lg: '34px' } : '19px'}
+      borderBottom="2px dotted" borderColor={error ? RED : 'rgba(22,35,31,0.35)'}
+      _focus={{ borderColor: ACCENT, borderBottomStyle: 'solid' }}
+      _placeholder={{ color: 'rgba(22,35,31,0.28)' }}
+      style={{ colorScheme: 'light' }}
+    />
+    {error ? <Text fontSize="12px" color={RED} mt={1}>{error}</Text> : hint ? <Text fontSize="12px" mt={1}>{hint}</Text> : null}
+  </Box>
+);
+
 const RegisterPatientForm = () => {
+  useFonts();
   const navigate = useNavigate();
   const toast = useToast();
   const { user } = useAuth();
@@ -86,6 +126,8 @@ const RegisterPatientForm = () => {
   const [existingPatientId, setExistingPatientId] = useState(null);
   const [checkingCi, setCheckingCi] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [stamped, setStamped] = useState(false);
+  const [showNote, setShowNote] = useState(true);
 
   useEffect(() => {
     fetchBranches();
@@ -350,7 +392,10 @@ const RegisterPatientForm = () => {
   const handleSaveAndGoToMeasures = async () => {
     const savedId = await savePatient();
     if (savedId) {
-      navigate(`/measures-final/${savedId}`);
+      // El sello cae sobre la ficha y recién después se pasa a Medidas.
+      setStamped(true);
+      const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      setTimeout(() => navigate(`/measures-final/${savedId}`), reduce ? 300 : 1100);
     }
   };
 
@@ -405,272 +450,74 @@ const RegisterPatientForm = () => {
     }
   };
 
-  const moduleSpecificButton = (
-    <Button
-      onClick={() => handleNavigate('/list-patients')}
-      bg={useColorModeValue('rgba(255, 255, 255, 0.8)', 'rgba(255, 255, 255, 0.1)')}
-      backdropFilter="blur(10px)"
-      border="1px solid"
-      borderColor={useColorModeValue('rgba(0,168,142,0.3)', 'rgba(0,168,142,0.5)')}
-      color={ACCENT}
-      size="sm"
-      borderRadius="15px"
-      px={4}
-      _hover={{
-        bg: useColorModeValue('rgba(0,168,142,0.1)', 'rgba(0,168,142,0.2)'),
-        borderColor: ACCENT,
-        transform: 'translateY(-1px)',
-      }}
-      transition="all 0.2s"
-    >
-      <HStack spacing={2} align="center" justify="center">
-        <FaEye size="14px" />
-        <Text fontWeight="600" lineHeight="1" m={0}>
-          Listar Pacientes
-        </Text>
-      </HStack>
-    </Button>
-  );
+  // El escritorio es el fondo propio de la app (no se pinta otro color encima);
+  // carpeta y papel se adaptan al modo para convivir con el menú y el encabezado.
+  const FOLDER = useColorModeValue('#00A88E', '#0B8573');
+  const FOLDER_DEEP = useColorModeValue('#007F6B', '#06564A');
+  const PAPER = useColorModeValue('#FBFBF7', '#F1EFE6');
+  // Anillos de enfoque (como los de un lente) que nacen de la esquina superior derecha
+  const rings = useColorModeValue('rgba(0,168,142,0.11)', 'rgba(0,168,142,0.10)');
+  const glow = useColorModeValue('rgba(0,168,142,0.10)', 'rgba(0,168,142,0.12)');
+  const muted = useColorModeValue('gray.600', 'gray.400');
+  const branchName = branches.find((b) => String(b.id) === String(formData.branch_id))?.name;
+  const fullName = `${formData.pt_firstname} ${formData.pt_lastname}`.trim();
+  const initials = `${formData.pt_firstname.trim()[0] || ''}${formData.pt_lastname.trim()[0] || ''}`.toUpperCase();
+  const ci = formData.pt_ci.trim();
+  const folderNo = existingPatientId ? `N.º ${String(existingPatientId).padStart(6, '0')}` : 'Paciente nuevo';
+  const ruled = {
+    backgroundImage: 'repeating-linear-gradient(to bottom, transparent 0 31px, rgba(96,140,190,0.35) 31px 32px)',
+    lineHeight: '32px',
+  };
 
-  const { colorMode } = useColorMode();
-  const cardBg = useColorModeValue('white', 'gray.700');
-  const inputBg = useColorModeValue('gray.50', 'gray.700');
-  const focusBg = useColorModeValue('white', 'gray.800');
-  const borderColor = useColorModeValue('gray.200', 'gray.600');
-  const subtitleColor = useColorModeValue('gray.500', 'gray.400');
-  const sectionIconBg = useColorModeValue('#E6FBF6', 'rgba(0,168,142,0.15)');
 
-  const SectionTitle = ({ icon, children }) => (
-    <Flex align="center" gap={3} mb={5}>
-      <Flex align="center" justify="center" boxSize="30px" borderRadius="10px" bg={sectionIconBg} color={ACCENT} flexShrink={0}>
-        <Icon as={icon} boxSize="15px" />
-      </Flex>
-      <Text fontWeight="bold" fontSize="sm" letterSpacing="wide" textTransform="uppercase" color={ACCENT} whiteSpace="nowrap">
-        {children}
-      </Text>
-      <Box flex="1" h="1px" bgGradient={`linear(to-r, ${sectionIconBg}, transparent)`} />
-    </Flex>
-  );
-
-  return (
-    <Box
-      minHeight="100vh"
-      bgGradient={useColorModeValue(
-        'linear(to-br, gray.50, teal.50)',
-        'linear(to-br, gray.900, #0d1f1c)'
-      )}
-    >
-      <SmartHeader moduleSpecificButton={moduleSpecificButton} />
-
-      <Container maxW="1050px" py={8} px={{ base: 3, md: 6 }}>
-        <Box
-          as="form"
-          onSubmit={(e) => { e.preventDefault(); handleSaveAndGoToMeasures(); }}
-          width="100%"
-          borderRadius="24px"
-          bg={cardBg}
-          border={`1px solid ${borderColor}`}
-          boxShadow={useColorModeValue(
-            '0 20px 45px -20px rgba(0,168,142,0.25)',
-            '0 20px 45px -20px rgba(0,168,142,0.35)'
-          )}
-          overflow="hidden"
-        >
-          <Box h="5px" bgGradient="linear(to-r, #00A88E, #2DD4BF, #00A88E)" />
-          <Box p={{ base: 5, md: 10 }}>
-          <HStack justify="space-between" mb={1} flexWrap="wrap" gap={3}>
-            <HStack spacing={3}>
-              <Flex
-                align="center"
-                justify="center"
-                boxSize="44px"
-                borderRadius="14px"
-                bgGradient="linear(to-br, #00A88E, #00786A)"
-                color="white"
-                boxShadow="0 6px 16px -4px rgba(0,168,142,0.5)"
-              >
-                <Icon as={User} boxSize="20px" />
-              </Flex>
-              <Heading size="lg" fontWeight="800" color={useColorModeValue('gray.800', 'white')} letterSpacing="tight">
-                Registro de Paciente
-              </Heading>
-            </HStack>
-            {user && (
-              <HStack spacing={1.5} color={subtitleColor} fontSize="xs">
-                <Icon as={User} boxSize="12px" />
-                <Text textTransform="none">
-                  Registrado por {user.firstname} {user.lastname}
-                </Text>
-              </HStack>
-            )}
-          </HStack>
-          <Text fontSize="sm" color={subtitleColor} mb={5} ml={{ base: 0, md: '56px' }}>
-            Los campos marcados con * son obligatorios.
-          </Text>
-
-          {existingPatientId && (
-            <Alert status="info" borderRadius="12px" mb={4} fontSize="sm">
-              <AlertIcon />
-              <AlertDescription flex="1">
-                Esta cédula ya está registrada — se cargaron sus datos. Al guardar, se van a <b>actualizar</b>, no se crea un paciente nuevo.
-              </AlertDescription>
-              <Button size="xs" variant="ghost" onClick={handleRegisterAsNew} ml={2}>
-                No es la misma persona
-              </Button>
-            </Alert>
-          )}
-
-          <VStack spacing={8} align="stretch">
-            {/* --- Datos personales --- */}
-            <Box>
-              <SectionTitle icon={User}>Datos personales</SectionTitle>
-              <SimpleGrid columns={{ base: 1, sm: 2, lg: 3 }} spacing={5}>
-                {renderInputField('Nombre', 'pt_firstname', 'text', true, errors.pt_firstname)}
-                {renderInputField('Apellido', 'pt_lastname', 'text', true, errors.pt_lastname)}
-                <FormControl id="pt_ci" isInvalid={!!errors.pt_ci}>
-                  <FormLabel fontWeight="semibold" fontSize="sm">C.I.</FormLabel>
-                  <Input
-                    type="text"
-                    name="pt_ci"
-                    value={formData.pt_ci}
-                    onChange={handleChange}
-                    onBlur={checkExistingPatient}
-                    borderRadius="12px"
-                    size="lg"
-                    bg={inputBg}
-                    borderColor={borderColor}
-                    _focus={{ borderColor: ACCENT, boxShadow: `0 0 0 1px ${ACCENT}`, bg: focusBg }}
-                  />
-                  <FormErrorMessage>{errors.pt_ci}</FormErrorMessage>
-                </FormControl>
-
-                <FormControl isRequired isInvalid={!!errors.sexo}>
-                  <FormLabel fontWeight="semibold" fontSize="sm">Sexo</FormLabel>
-                  <Select
-                    name="sexo"
-                    onChange={handleChange}
-                    value={formData.sexo}
-                    placeholder="Seleccione"
-                    borderRadius="12px"
-                    size="lg"
-                    bg={inputBg}
-                    borderColor={borderColor}
-                    _focus={{ borderColor: ACCENT, boxShadow: `0 0 0 1px ${ACCENT}`, bg: focusBg }}
-                  >
-                    <option value="Femenino">Femenino</option>
-                    <option value="Masculino">Masculino</option>
-                  </Select>
-                  <FormErrorMessage>{errors.sexo}</FormErrorMessage>
-                </FormControl>
-
-                {/* Fecha de nacimiento -> edad calculada automáticamente.
-                    Si no recuerda el día exacto, el interruptor cambia a un
-                    modo simplificado (solo año, o año + mes). */}
+  const renderSexo = (vertical) => (
                 <Box>
-                  <FormControl isRequired isInvalid={!!errors.pt_birthdate}>
-                    <FormLabel fontWeight="semibold" fontSize="sm" mb={2}>
-                      <HStack spacing={1}>
-                        <Icon as={Cake} boxSize="13px" color={ACCENT} />
-                        <Text>Fecha de nacimiento</Text>
-                      </HStack>
-                    </FormLabel>
-
-                    {!formData.pt_birthdate_approx ? (
-                      <Input
-                        type="date"
-                        name="pt_birthdate"
-                        value={formData.pt_birthdate}
-                        onChange={handleBirthdateChange}
-                        max={getTodayDate()}
-                        borderRadius="12px"
-                        size="lg"
-                        bg={inputBg}
-                        borderColor={borderColor}
-                        _focus={{ borderColor: ACCENT, boxShadow: `0 0 0 1px ${ACCENT}`, bg: focusBg }}
-                      />
-                    ) : (
-                      <SimpleGrid columns={2} spacing={3}>
-                        <Select
-                          placeholder="Año (obligatorio)"
-                          value={approxYear}
-                          borderRadius="12px"
-                          size="lg"
-                          bg={inputBg}
-                          borderColor={borderColor}
-                          _focus={{ borderColor: ACCENT, boxShadow: `0 0 0 1px ${ACCENT}`, bg: focusBg }}
-                          onChange={(e) => {
-                            setApproxYear(e.target.value);
-                            applyApproxDate(e.target.value, approxMonth);
-                          }}
-                        >
-                          {Array.from({ length: 100 }, (_, i) => currentYear - i).map((y) => (
-                            <option key={y} value={y}>{y}</option>
-                          ))}
-                        </Select>
-                        <Select
-                          placeholder="Mes (opcional)"
-                          value={approxMonth}
-                          borderRadius="12px"
-                          size="lg"
-                          bg={inputBg}
-                          borderColor={borderColor}
-                          _focus={{ borderColor: ACCENT, boxShadow: `0 0 0 1px ${ACCENT}`, bg: focusBg }}
-                          onChange={(e) => {
-                            setApproxMonth(e.target.value);
-                            applyApproxDate(approxYear, e.target.value);
-                          }}
-                        >
-                          {["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"].map((m, i) => (
-                            <option key={m} value={i + 1}>{m}</option>
-                          ))}
-                        </Select>
-                      </SimpleGrid>
-                    )}
-                    <FormErrorMessage>{errors.pt_birthdate}</FormErrorMessage>
-                  </FormControl>
-
-                  {/* Fuera del FormControl "obligatorio" a propósito: Chakra
-                      propaga isRequired a TODOS los campos de adentro, y el
-                      switch terminaba siendo exigido por el navegador. */}
-                  <HStack spacing={2} mt={2}>
-                    <Switch
-                      size="sm"
-                      colorScheme="teal"
-                      isChecked={formData.pt_birthdate_approx}
-                      onChange={toggleApproxMode}
-                    />
-                    <Text fontSize="xs" color={subtitleColor}>Fecha aproximada</Text>
-                  </HStack>
-                  {formData.pt_birthdate_approx && (
-                    <Text fontSize="xs" color={subtitleColor} mt={1}>
-                      La edad se sigue actualizando sola.
-                    </Text>
-                  )}
+                  <Text fontSize="13px" color="#5B6763" mb="6px">Sexo</Text>
+                  <Stack direction={vertical ? 'column' : 'row'} align="flex-start" spacing={2} role="group" aria-label="Sexo">
+                    {['Femenino', 'Masculino'].map((s) => {
+                      const on = formData.sexo === s;
+                      return (
+                        <Box as="button" key={s} type="button" aria-pressed={on} onClick={() => handleChange({ target: { name: 'sexo', value: on ? '' : s } })}
+                          px={5} h="34px" borderRadius="full" border="2px solid" fontSize="14px" fontWeight={500}
+                          borderColor={on ? ACCENT : 'rgba(22,35,31,0.25)'} bg={on ? ACCENT : 'transparent'} color={on ? '#fff' : INK}
+                          _hover={{ bg: on ? '#00967f' : 'rgba(0,168,142,0.12)' }} _focusVisible={{ outline: `3px solid ${ACCENT}`, outlineOffset: '2px' }}>
+                          {s}
+                        </Box>
+                      );
+                    })}
+                  </Stack>
+                  {errors.sexo && <Text fontSize="12px" color={RED} mt={1}>{errors.sexo}</Text>}
                 </Box>
-
-                <FormControl>
-                  <FormLabel fontWeight="semibold" fontSize="sm">Edad</FormLabel>
-                  <Input
-                    value={formData.pt_age !== '' ? `${formData.pt_age} años` : ''}
-                    placeholder="Se calcula sola"
-                    isReadOnly
-                    borderRadius="12px"
-                    size="lg"
-                    bg={useColorModeValue('gray.100', 'gray.700')}
-                    borderColor={borderColor}
-                    color={ACCENT}
-                    fontWeight="bold"
-                  />
-                </FormControl>
-              </SimpleGrid>
-            </Box>
-
-            {/* --- Contacto --- */}
-            <Box>
-              <SectionTitle icon={MapPin}>Contacto y ubicación</SectionTitle>
-              <SimpleGrid columns={{ base: 1, sm: 2, lg: 3 }} spacing={5}>
-                <FormControl isRequired isInvalid={!!errors.pt_phone}>
-                  <FormLabel fontWeight="semibold" fontSize="sm">Teléfono</FormLabel>
+  );
+  const SEXO_BASE = renderSexo(false);
+  const BIRTH = (
+                <Box>
+                  <Text fontSize="13px" color="#5B6763" mb="2px">Fecha de nacimiento *</Text>
+                  {!formData.pt_birthdate_approx ? (
+                    <Input type="date" name="pt_birthdate" value={formData.pt_birthdate} onChange={handleBirthdateChange} max={getTodayDate()}
+                      variant="unstyled" h="36px" px={0} color={INK} fontFamily={FONT_NUM} borderRadius={0} borderBottom="2px dotted" borderColor={errors.pt_birthdate ? RED : 'rgba(22,35,31,0.35)'} _focus={{ borderColor: ACCENT, borderBottomStyle: 'solid' }} style={{ colorScheme: 'light' }} />
+                  ) : (
+                    <SimpleGrid columns={2} spacing={3}>
+                      <Select variant="flushed" color={INK} borderColor="rgba(22,35,31,0.35)" placeholder="Año (obligatorio)" value={approxYear}
+                        onChange={(e) => { setApproxYear(e.target.value); applyApproxDate(e.target.value, approxMonth); }}>
+                        {Array.from({ length: 100 }, (_, i) => currentYear - i).map((y) => <option key={y} value={y}>{y}</option>)}
+                      </Select>
+                      <Select variant="flushed" color={INK} borderColor="rgba(22,35,31,0.35)" placeholder="Mes (opcional)" value={approxMonth}
+                        onChange={(e) => { setApproxMonth(e.target.value); applyApproxDate(approxYear, e.target.value); }}>
+                        {['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'].map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+                      </Select>
+                    </SimpleGrid>
+                  )}
+                  {errors.pt_birthdate && <Text fontSize="12px" color={RED} mt={1}>{errors.pt_birthdate}</Text>}
+                  <HStack spacing={2} mt={2}>
+                    <Switch size="sm" colorScheme="teal" isChecked={formData.pt_birthdate_approx} onChange={toggleApproxMode} sx={{ "span.chakra-switch__track": { bg: "rgba(22,35,31,0.28)" }, "span.chakra-switch__track[data-checked]": { bg: ACCENT } }} />
+                    <Text fontSize="12px" color="#6B7773">Fecha aproximada{formData.pt_birthdate_approx ? ' · la edad se sigue actualizando sola' : ''}</Text>
+                  </HStack>
+                </Box>
+  );
+  const PHONE = (
+                <Box>
+                  <Text fontSize="13px" color="#5B6763" mb="4px">Teléfono *</Text>
                   <PhoneInput
                     country={'ec'}
                     value={formData.pt_phone}
@@ -679,191 +526,282 @@ const RegisterPatientForm = () => {
                       if (errors.pt_phone) setErrors((prev) => ({ ...prev, pt_phone: null }));
                     }}
                     containerStyle={{ width: '100%' }}
-                    inputProps={{ required: true, name: 'phone' }}
-                    inputStyle={{
-                      width: '100%',
-                      height: '48px',
-                      borderRadius: '12px',
-                      border: `1px solid ${errors.pt_phone ? '#E53E3E' : (colorMode === 'dark' ? '#4A5568' : '#E2E8F0')}`,
-                      backgroundColor: colorMode === 'dark' ? '#2D3748' : '#F9FAFB',
-                      color: colorMode === 'dark' ? 'white' : '#1A202C',
-                      fontSize: '15px',
-                      paddingLeft: '48px'
-                    }}
-                    buttonStyle={{
-                      backgroundColor: colorMode === 'dark' ? '#2D3748' : '#F9FAFB',
-                      border: `1px solid ${errors.pt_phone ? '#E53E3E' : (colorMode === 'dark' ? '#4A5568' : '#E2E8F0')}`,
-                      borderRadius: '12px 0 0 12px'
-                    }}
-                    dropdownStyle={{ zIndex: 9999 }}
+                    inputProps={{ name: 'phone' }}
+                    inputStyle={{ width: '100%', height: '40px', border: 'none', borderBottom: `2px dotted ${errors.pt_phone ? RED : 'rgba(22,35,31,0.35)'}`, borderRadius: 0, background: 'transparent', color: INK, fontSize: '16px', fontFamily: FONT_NUM, paddingLeft: '52px', boxShadow: 'none' }}
+                    buttonStyle={{ background: 'transparent', border: 'none', borderBottom: `2px dotted ${errors.pt_phone ? RED : 'rgba(22,35,31,0.35)'}`, borderRadius: 0 }}
+                    dropdownStyle={{ zIndex: 9999, color: INK }}
                   />
-                  <FormErrorMessage>{errors.pt_phone}</FormErrorMessage>
-                </FormControl>
-
-                {renderInputField('Correo', 'pt_email', 'email', false, errors.pt_email)}
-                {renderInputField('Dirección', 'pt_address', 'text', false, errors.pt_address)}
-                {renderInputField('Ciudad', 'pt_city', 'text', false, errors.pt_city)}
-                {renderInputField('Ocupación', 'pt_occupation', 'text', false, errors.pt_occupation)}
-                {renderInputField('Fecha de registro', 'date', 'date', true, errors.date)}
-              </SimpleGrid>
-              <Text fontSize="xs" color={errors.branch_id ? "red.400" : subtitleColor} mt={3}>
-                Sucursal: <b>{branches.find((b) => String(b.id) === String(formData.branch_id))?.name || (formData.branch_id ? "" : "Sin sucursal asignada a tu usuario")}</b>
-                {errors.branch_id && <> — {errors.branch_id}</>}
-              </Text>
-            </Box>
-
-            {/* --- Consulta --- */}
-            <Box>
-              <SectionTitle icon={Stethoscope}>Motivo de consulta</SectionTitle>
-              <VStack spacing={4} align="stretch">
-                {renderTextareaField('Razón de Consulta', 'pt_consultation_reason', errors.pt_consultation_reason)}
-                {renderTextareaField('Recomendaciones', 'pt_recommendations', errors.pt_recommendations)}
-              </VStack>
-            </Box>
-
-            {/* --- Protección de Datos --- */}
-            <Box p={4} borderRadius="14px" bg={inputBg} border={`1px solid ${errors.pt_data_consent ? 'red' : borderColor}`}>
-              <SectionTitle icon={ShieldCheck}>Protección de datos</SectionTitle>
-              <Text fontSize="sm" color={subtitleColor} mb={3}>
-                Antes de continuar, el paciente debe aceptar el tratamiento de sus datos personales.
-              </Text>
-              <Box mb={3}>
-                <Button
-                  size="xs"
-                  variant="link"
-                  colorScheme="teal"
-                  onClick={() => setShowDataPolicyText((v) => !v)}
-                >
-                  {showDataPolicyText ? 'Ocultar detalle' : 'Leer el texto completo'}
-                </Button>
-              </Box>
-              <Collapse in={showDataPolicyText} animateOpacity>
-                <Box
-                  fontSize="xs"
-                  color={subtitleColor}
-                  bg={cardBg}
-                  border={`1px solid ${borderColor}`}
-                  borderRadius="10px"
-                  p={3}
-                  mb={3}
-                  maxH="160px"
-                  overflowY="auto"
-                >
-                  De conformidad con la Ley Orgánica de Protección de Datos Personales (LOPDP) del Ecuador,
-                  informamos que los datos personales y de salud visual recolectados en este formulario
-                  serán tratados con la finalidad de brindar atención óptica y de salud visual, gestionar
-                  su historial clínico, y contactarlo para fines relacionados con su atención (citas,
-                  recordatorios, entrega de resultados). Sus datos no serán compartidos con terceros salvo
-                  requerimiento legal. Usted puede ejercer sus derechos de acceso, rectificación,
-                  actualización, eliminación y oposición sobre sus datos personales en cualquier momento,
-                  dirigiéndose a esta óptica.
+                  {errors.pt_phone && <Text fontSize="12px" color={RED} mt={1}>{errors.pt_phone}</Text>}
                 </Box>
-              </Collapse>
-              <Checkbox
-                mt={1}
-                isChecked={formData.pt_data_consent}
-                onChange={(e) => {
-                  setFormData((prev) => ({ ...prev, pt_data_consent: e.target.checked }));
-                  if (errors.pt_data_consent) setErrors((prev) => ({ ...prev, pt_data_consent: null }));
-                }}
-                colorScheme="teal"
-              >
-                He leído y acepto el tratamiento de mis datos personales conforme a la LOPDP. *
-              </Checkbox>
-              {errors.pt_data_consent && (
-                <Text fontSize="xs" color="red.400" mt={1}>{errors.pt_data_consent}</Text>
-              )}
-            </Box>
-
-            <Flex justify="flex-end" gap={3} flexWrap="wrap" pt={6} mt={2} borderTop={`1px solid ${borderColor}`}>
-              <Button
-                type="submit"
-                bg={ACCENT}
-                color="white"
-                _hover={{ bg: '#00967f' }}
-                size="lg"
-                borderRadius="12px"
-                px={8}
-                isLoading={isSaving}
-                loadingText="Guardando..."
-                isDisabled={isSaving}
-              >
-                {existingPatientId ? 'Actualizar y Continuar a Medidas' : 'Guardar y Continuar a Medidas'}
-              </Button>
-            </Flex>
-          </VStack>
-          </Box>
-        </Box>
-      </Container>
-    </Box>
+  );
+  const SUBMIT = (
+                <Button type="submit" size="lg" h="56px" px={7} bg={FOLDER} color="white" borderRadius="10px"
+                  border="2px solid" borderColor={FOLDER_DEEP} boxShadow={`0 5px 0 ${FOLDER_DEEP}`}
+                  fontFamily={FONT_HEAD} fontWeight={800} letterSpacing="-0.01em" leftIcon={<Stamp size={20} />}
+                  transform="rotate(-1deg)" transition="transform .08s, box-shadow .08s"
+                  _hover={{ bg: FOLDER, filter: 'brightness(1.07)' }}
+                  _active={{ transform: 'translateY(4px) rotate(-1deg)', boxShadow: `0 1px 0 ${FOLDER_DEEP}` }}
+                  _focusVisible={{ boxShadow: `0 5px 0 ${FOLDER_DEEP}, 0 0 0 3px ${AMBER}` }}
+                  isLoading={isSaving} loadingText="Guardando..." isDisabled={isSaving || stamped}>
+                  {existingPatientId ? 'Actualizar y continuar a Medidas' : 'Guardar y continuar a Medidas'}
+                </Button>
   );
 
-  function renderInputField(label, name, type, isRequired = false, error = null) {
-    return (
-      <FormControl id={name} isRequired={isRequired} isInvalid={!!error}>
-        <FormLabel fontWeight="semibold" fontSize="sm">{label}</FormLabel>
-        <Input
-          type={type}
-          name={name}
-          value={formData[name]}
-          onChange={handleChange}
-          borderRadius="12px"
-          size="lg"
-          bg={inputBg}
-          borderColor={borderColor}
-          min={type === 'number' ? 0 : undefined}
-          _focus={{ borderColor: ACCENT, boxShadow: `0 0 0 1px ${ACCENT}`, bg: focusBg }}
-        />
-        <FormErrorMessage>{error}</FormErrorMessage>
-      </FormControl>
-    );
-  }
+  return (
+    <Box minH={{ base: "100vh", lg: "calc(100vh - 64px)" }} display="flex" flexDirection="column" py={{ base: 4, md: 6, lg: 2 }} px={{ base: 2, md: 4 }}
+      backgroundImage={`radial-gradient(ellipse 60% 50% at 88% 0%, ${glow}, transparent 70%), repeating-radial-gradient(circle at 88% -6%, transparent 0 62px, ${rings} 62px 63px)`}
+      backgroundAttachment="fixed">
+      <style>{`
+        @keyframes stampIn { 0% { transform: scale(2.4) rotate(-22deg); opacity: 0; } 60% { transform: scale(0.94) rotate(-12deg); opacity: 1; } 100% { transform: scale(1) rotate(-12deg); opacity: 1; } }
+        @media (prefers-reduced-motion: reduce) { .stamp-anim { animation: none !important; } }
+        .react-tel-input .form-control:focus { box-shadow: none !important; border-color: ${ACCENT} !important; }
+      `}</style>
 
-  function renderTextareaField(label, name, error = null) {
-    return (
-      <FormControl id={name} isInvalid={!!error}>
-        <FormLabel fontWeight="semibold" fontSize="sm">{label}</FormLabel>
-        <Textarea
-          name={name}
-          value={formData[name]}
-          onChange={handleChange}
-          borderRadius="12px"
-          size="lg"
-          bg={inputBg}
-          borderColor={borderColor}
-          _focus={{ borderColor: ACCENT, boxShadow: `0 0 0 1px ${ACCENT}`, bg: focusBg }}
-          minH="64px"
-        />
-        <FormErrorMessage>{error}</FormErrorMessage>
-      </FormControl>
-    );
-  }
+      <Box maxW="1360px" w="100%" mx="auto" flex="1" display="flex" flexDirection="column">
+        <Flex justify="space-between" align="center" mb={4} wrap="wrap" gap={2} display={{ base: 'flex', lg: 'none' }}>
+          <Button size="sm" variant="ghost" leftIcon={<Users size={16} />} onClick={() => handleNavigate('/list-patients')}>
+            Ver pacientes
+          </Button>
+          {user && <Text fontSize="xs" color={muted}>Registrado por {user.firstname} {user.lastname}</Text>}
+        </Flex>
 
-  function renderSelectField(label, name, options, optionLabelKey = 'username', isRequired = false, error = null) {
-    return (
-      <FormControl id={name} isRequired={isRequired} isInvalid={!!error}>
-        <FormLabel fontWeight="semibold" fontSize="sm">{label}</FormLabel>
-        <Select
-          name={name}
-          value={formData[name]}
-          onChange={handleChange}
-          borderRadius="12px"
-          size="lg"
-          bg={inputBg}
-          borderColor={borderColor}
-          _focus={{ borderColor: ACCENT, boxShadow: `0 0 0 1px ${ACCENT}`, bg: focusBg }}
-        >
-          <option value="">Seleccione {label.toLowerCase()}</option>
-          {options.map(option => (
-            <option key={option.id} value={option.id}>
-              {option[optionLabelKey]}
-            </option>
-          ))}
-        </Select>
-        <FormErrorMessage>{error}</FormErrorMessage>
-      </FormControl>
-    );
-  }
+        {/* Carpeta */}
+        <Box position="relative" pt="38px" flex="1" display="flex" flexDirection="column">
+          {/* Escritorio: acciones sobre la mesa, a la altura de la pestaña */}
+          <Flex position="absolute" top={0} right={0} h="40px" align="center" gap={4} display={{ base: 'none', lg: 'flex' }}>
+            {user && <Text fontSize="xs" color={muted}>Registrado por {user.firstname} {user.lastname}</Text>}
+            <Button size="sm" variant="ghost" leftIcon={<Users size={16} />} onClick={() => handleNavigate('/list-patients')}>Ver pacientes</Button>
+          </Flex>
+          <Flex position="absolute" top={0} left="26px" h="40px" px={5} align="center" bg={FOLDER} color="white" borderTopRadius="14px" fontFamily={FONT_HEAD} fontWeight={800} letterSpacing="-0.01em" fontSize="15px">
+            {folderNo}
+          </Flex>
+
+          {/* Nota adhesiva: paciente que ya existe */}
+          {existingPatientId && showNote && (
+            <Box position="absolute" top={{ base: '-6px', lg: '-2px' }} right={{ base: '8px', md: '28px', lg: 'auto' }} left={{ lg: '290px' }} zIndex={3} bg={AMBER} color={INK} w={{ base: '220px', md: '270px', lg: '660px' }} p={{ base: 3, lg: 2 }} px={{ lg: 4 }} fontSize="13px" lineHeight="1.35"
+              display={{ lg: 'flex' }} alignItems={{ lg: 'center' }} gap={{ lg: 4 }}
+              transform={{ base: 'rotate(2deg)', lg: 'rotate(-0.6deg)' }} boxShadow="0 10px 18px -8px rgba(0,0,0,0.45)">
+              <Text as="span" flex="1">Esta cédula ya está registrada. Se cargaron sus datos y al guardar se <b>actualizan</b>, no se crea un paciente nuevo.</Text>
+              <Button mt={{ base: 2, lg: 0 }} flexShrink={0} size="xs" variant="outline" borderColor={INK} color={INK} _hover={{ bg: 'rgba(0,0,0,0.08)' }} onClick={() => { handleRegisterAsNew(); setShowNote(true); }}>
+                No es la misma persona
+              </Button>
+            </Box>
+          )}
+
+          <Box flex="1" display="flex" bg={FOLDER} borderRadius="4px 20px 20px 20px" p={{ base: 2, md: 3 }} boxShadow="0 30px 60px -28px rgba(0,0,0,0.6)">
+            <Box as="form" position="relative" bg={PAPER} color={INK} borderRadius="10px" flex="1" minW={0} display="flex" flexDirection="column" px={{ base: 5, md: 14, lg: 8 }} pt={{ base: 8, md: 12, lg: 6 }} pb={{ base: 6, md: 10, lg: 4 }}
+              onSubmit={(e) => { e.preventDefault(); handleSaveAndGoToMeasures(); }}>
+
+              {/* Clip */}
+              <Box position="absolute" top="-16px" left={{ base: "auto", md: "44%" }} right={{ base: "40px", md: "auto" }} aria-hidden="true">
+                <svg width="30" height="74" viewBox="0 0 30 74" fill="none" stroke="#8D9692" strokeWidth="3" strokeLinecap="round"><path d="M9 20V56a6 6 0 0012 0V12a9 9 0 00-18 0v46a14 14 0 0028 0V24" /></svg>
+              </Box>
+
+              {/* ===== MÓVIL / TABLET ===== */}
+              <Box display={{ base: 'block', lg: 'none' }}>
+              {/* Encabezado: foto + nombre */}
+              <Flex gap={{ base: 4, md: 8 }} align="center" direction={{ base: 'column', sm: 'row' }} mb={10} mt={2}>
+                <Box position="relative" flexShrink={0}>
+                  <Flex boxSize={{ base: '112px', md: '150px' }} align="center" justify="center" borderRadius="12px" bg="#EEF1EE" fontFamily={FONT_HEAD} fontWeight={800} fontSize={{ base: "38px", md: "52px" }} color={initials ? INK : 'rgba(22,35,31,0.3)'}
+                    sx={{ backgroundImage: `linear-gradient(${INK},${INK}), linear-gradient(${INK},${INK}), linear-gradient(${INK},${INK}), linear-gradient(${INK},${INK}), linear-gradient(${INK},${INK}), linear-gradient(${INK},${INK}), linear-gradient(${INK},${INK}), linear-gradient(${INK},${INK})`,
+                      backgroundSize: '14px 2px, 2px 14px, 14px 2px, 2px 14px, 14px 2px, 2px 14px, 14px 2px, 2px 14px',
+                      backgroundPosition: 'left top, left top, right top, right top, left bottom, left bottom, right bottom, right bottom', backgroundRepeat: 'no-repeat' }}>
+                    {initials || '--'}
+                  </Flex>
+                  <Flex position="absolute" right="-14px" bottom="-14px" boxSize="58px" borderRadius="full" bg={ACCENT} color="white" direction="column" align="center" justify="center" lineHeight="1" border="3px solid" borderColor={PAPER}>
+                    <Text fontFamily={FONT_HEAD} fontWeight={800} fontSize="22px">{formData.pt_age !== '' ? formData.pt_age : '--'}</Text>
+                    <Text fontSize="10px">{formData.pt_birthdate_approx && formData.pt_age !== '' ? 'aprox.' : 'años'}</Text>
+                  </Flex>
+                </Box>
+                <SimpleGrid columns={{ base: 1, md: 2 }} spacing={{ base: 4, md: 6 }} flex="1" w="full">
+                  <Field big required label="Nombre" name="pt_firstname" value={formData.pt_firstname} onChange={handleChange} error={errors.pt_firstname} />
+                  <Field big required label="Apellido" name="pt_lastname" value={formData.pt_lastname} onChange={handleChange} error={errors.pt_lastname} />
+                </SimpleGrid>
+              </Flex>
+
+              {/* Identificación */}
+              <SimpleGrid columns={{ base: 1, sm: 2, md: 3 }} spacing={{ base: 6, md: 10 }} mb={8}>
+                <Field mono label="C.I." name="pt_ci" value={formData.pt_ci} onChange={handleChange} onBlur={checkExistingPatient} error={errors.pt_ci}
+                  hint={checkingCi ? <Text as="span" color="#6B7773">Buscando…</Text> : cedulaOk(ci) ? <Text as="span" color="#00806B">Cédula válida</Text> : ci.length === 10 ? <Text as="span" color="#A8741A">Revisa los dígitos de la cédula</Text> : null} />
+
+{SEXO_BASE}
+{BIRTH}
+              </SimpleGrid>
+
+              <Box borderTop="1.5px dashed rgba(22,35,31,0.3)" my={6} />
+
+              {/* Contacto */}
+              <SimpleGrid columns={{ base: 1, sm: 2, md: 3 }} spacing={{ base: 6, md: 10 }} mb={8}>
+{PHONE}
+                <Field label="Correo" name="pt_email" type="email" value={formData.pt_email} onChange={handleChange} error={errors.pt_email} />
+                <Field label="Ocupación" name="pt_occupation" value={formData.pt_occupation} onChange={handleChange} error={errors.pt_occupation} />
+                <Field label="Dirección" name="pt_address" value={formData.pt_address} onChange={handleChange} error={errors.pt_address} />
+                <Field label="Ciudad" name="pt_city" value={formData.pt_city} onChange={handleChange} error={errors.pt_city} />
+                <Field required mono label="Fecha de registro" name="date" type="date" value={formData.date} onChange={handleChange} error={errors.date} />
+              </SimpleGrid>
+
+              <Box borderTop="1.5px dashed rgba(22,35,31,0.3)" my={6} />
+
+              {/* Consulta: hoja rayada */}
+              <SimpleGrid columns={{ base: 1, md: 2 }} spacing={{ base: 6, md: 10 }} mb={8}>
+                {[['Razón de consulta', 'pt_consultation_reason'], ['Recomendaciones', 'pt_recommendations']].map(([label, name]) => (
+                  <Box key={name}>
+                    <Text fontSize="13px" color="#5B6763" mb="2px">{label}</Text>
+                    <Textarea name={name} value={formData[name]} onChange={handleChange} rows={5} variant="unstyled" color={INK} fontSize="18px" px={2} resize="vertical"
+                      bg="#FFFFFF" borderRadius="4px" border="1px solid rgba(22,35,31,0.12)" borderLeft="3px solid rgba(214,69,69,0.5)" sx={ruled} _focus={{ borderColor: ACCENT }} />
+                  </Box>
+                ))}
+              </SimpleGrid>
+
+              {/* Autorización de datos */}
+              <Box border="1.5px dashed" borderColor={errors.pt_data_consent ? RED : 'rgba(22,35,31,0.35)'} borderRadius="10px" p={4} mb={6}>
+                <Flex justify="space-between" align="center" wrap="wrap" gap={2} mb={2}>
+                  <Text fontFamily={FONT_HEAD} fontWeight={800} fontSize="16px">Autorización de datos personales</Text>
+                  <Button size="xs" variant="link" color="#00806B" type="button" onClick={() => setShowDataPolicyText((v) => !v)}>
+                    {showDataPolicyText ? 'Ocultar detalle' : 'Leer el texto completo'}
+                  </Button>
+                </Flex>
+                <Collapse in={showDataPolicyText} animateOpacity>
+                  <Box fontSize="12px" color="#4B5753" bg="#fff" border="1px solid rgba(22,35,31,0.12)" borderRadius="8px" p={3} mb={3} maxH="150px" overflowY="auto">
+                    De conformidad con la Ley Orgánica de Protección de Datos Personales (LOPDP) del Ecuador,
+                    informamos que los datos personales y de salud visual recolectados en este formulario
+                    serán tratados con la finalidad de brindar atención óptica y de salud visual, gestionar
+                    su historial clínico, y contactarlo para fines relacionados con su atención (citas,
+                    recordatorios, entrega de resultados). Sus datos no serán compartidos con terceros salvo
+                    requerimiento legal. Usted puede ejercer sus derechos de acceso, rectificación,
+                    actualización, eliminación y oposición sobre sus datos personales en cualquier momento,
+                    dirigiéndose a esta óptica.
+                  </Box>
+                </Collapse>
+                <Checkbox
+                  isChecked={formData.pt_data_consent}
+                  onChange={(e) => {
+                    setFormData((prev) => ({ ...prev, pt_data_consent: e.target.checked }));
+                    if (errors.pt_data_consent) setErrors((prev) => ({ ...prev, pt_data_consent: null }));
+                  }}
+                  colorScheme="teal" alignItems="flex-start"
+                  sx={{ ".chakra-checkbox__control": { borderColor: "rgba(22,35,31,0.55)", bg: "#fff" }, ".chakra-checkbox__control[data-checked]": { bg: ACCENT, borderColor: ACCENT } }}
+                >
+                  <Text fontSize="16px">He leído y acepto el tratamiento de mis datos personales conforme a la LOPDP. *</Text>
+                </Checkbox>
+                {errors.pt_data_consent && <Text fontSize="12px" color={RED} mt={1}>{errors.pt_data_consent}</Text>}
+              </Box>
+
+              {/* Pie */}
+              <Flex justify="space-between" align="center" wrap="wrap" gap={4} pt={5} borderTop="1px dashed" borderColor="rgba(22,35,31,0.25)">
+                <Text fontSize="12px" color={errors.branch_id ? RED : '#6B7773'} maxW="420px">
+                  Sucursal: <b>{branchName || (formData.branch_id ? '' : 'sin sucursal asignada a tu usuario')}</b>
+                  {errors.branch_id && <> · {errors.branch_id}</>}
+                </Text>
+{SUBMIT}
+              </Flex>
+
+              </Box>
+
+              {/* ===== ESCRITORIO: una sola pantalla ===== */}
+              <Box display={{ base: 'none', lg: 'grid' }} flex="1" minH={0}
+                gridTemplateColumns="repeat(4, minmax(0, 1fr))" gridTemplateRows="auto auto auto minmax(110px, 1fr) auto"
+                columnGap="28px" rowGap="16px">
+                {/* Foto + sexo */}
+                <Flex gridColumn={1} gridRow="1 / span 2" gap={5} align="flex-start">
+                  <Box position="relative" flexShrink={0} mt="4px">
+                    <Flex boxSize="132px" align="center" justify="center" borderRadius="12px" bg="#EEF1EE" fontFamily={FONT_HEAD} fontWeight={800} fontSize="44px" color={initials ? INK : 'rgba(22,35,31,0.3)'}
+                      sx={{ backgroundImage: `linear-gradient(${INK},${INK}), linear-gradient(${INK},${INK}), linear-gradient(${INK},${INK}), linear-gradient(${INK},${INK}), linear-gradient(${INK},${INK}), linear-gradient(${INK},${INK}), linear-gradient(${INK},${INK}), linear-gradient(${INK},${INK})`,
+                        backgroundSize: '14px 2px, 2px 14px, 14px 2px, 2px 14px, 14px 2px, 2px 14px, 14px 2px, 2px 14px',
+                        backgroundPosition: 'left top, left top, right top, right top, left bottom, left bottom, right bottom, right bottom', backgroundRepeat: 'no-repeat' }}>
+                      {initials || '--'}
+                    </Flex>
+                    <Flex position="absolute" right="-14px" bottom="-14px" boxSize="54px" borderRadius="full" bg={ACCENT} color="white" direction="column" align="center" justify="center" lineHeight="1" border="3px solid" borderColor={PAPER}>
+                      <Text fontFamily={FONT_HEAD} fontWeight={800} fontSize="20px">{formData.pt_age !== '' ? formData.pt_age : '--'}</Text>
+                      <Text fontSize="9px">{formData.pt_birthdate_approx && formData.pt_age !== '' ? 'aprox.' : 'años'}</Text>
+                    </Flex>
+                  </Box>
+                  <Box pt="8px">{renderSexo(true)}</Box>
+                </Flex>
+
+                <Box gridColumn={2} gridRow={1}><Field big required label="Nombre" name="pt_firstname" value={formData.pt_firstname} onChange={handleChange} error={errors.pt_firstname} /></Box>
+                <Box gridColumn={3} gridRow={1}><Field big required label="Apellido" name="pt_lastname" value={formData.pt_lastname} onChange={handleChange} error={errors.pt_lastname} /></Box>
+                <Box gridColumn={4} gridRow={1}><Field required mono label="Fecha de registro" name="date" type="date" value={formData.date} onChange={handleChange} error={errors.date} /></Box>
+
+                <Box gridColumn={2} gridRow={2}>
+                  <Field mono label="C.I." name="pt_ci" value={formData.pt_ci} onChange={handleChange} onBlur={checkExistingPatient} error={errors.pt_ci}
+                    hint={checkingCi ? <Text as="span" color="#6B7773">Buscando…</Text> : cedulaOk(ci) ? <Text as="span" color="#00806B">Cédula válida</Text> : ci.length === 10 ? <Text as="span" color="#A8741A">Revisa los dígitos de la cédula</Text> : null} />
+                </Box>
+                <Box gridColumn={3} gridRow={2}>{BIRTH}</Box>
+                <Box gridColumn={4} gridRow={2}>{PHONE}</Box>
+
+                <Box gridColumn={1} gridRow={3}><Field label="Correo" name="pt_email" type="email" value={formData.pt_email} onChange={handleChange} error={errors.pt_email} /></Box>
+                <Box gridColumn={2} gridRow={3}><Field label="Ocupación" name="pt_occupation" value={formData.pt_occupation} onChange={handleChange} error={errors.pt_occupation} /></Box>
+                <Box gridColumn={3} gridRow={3}><Field label="Dirección" name="pt_address" value={formData.pt_address} onChange={handleChange} error={errors.pt_address} /></Box>
+                <Box gridColumn={4} gridRow={3}><Field label="Ciudad" name="pt_city" value={formData.pt_city} onChange={handleChange} error={errors.pt_city} /></Box>
+
+                {/* Hoja rayada: ocupa el alto que sobre */}
+                {[['Razón de consulta', 'pt_consultation_reason', '1 / span 2'], ['Recomendaciones', 'pt_recommendations', '3 / span 2']].map(([label, name, col]) => (
+                  <Flex key={name} direction="column" gridColumn={col} gridRow={4} minH={0}>
+                    <Text fontSize="13px" color="#5B6763" mb="2px">{label}</Text>
+                    <Textarea name={name} value={formData[name]} onChange={handleChange} flex="1" minH="96px" variant="unstyled" color={INK} fontSize="17px" px={2} resize="none"
+                      bg="#FFFFFF" borderRadius="4px" border="1px solid rgba(22,35,31,0.12)" borderLeft="3px solid rgba(214,69,69,0.5)" sx={ruled} _focus={{ borderColor: ACCENT }} />
+                  </Flex>
+                ))}
+
+                {/* Pie: autorización + sucursal + guardar */}
+                <Box gridColumn="1 / -1" gridRow={5} pt={3} borderTop="1px dashed" borderColor="rgba(22,35,31,0.25)">
+                  <Collapse in={showDataPolicyText} animateOpacity>
+                    <Box fontSize="12px" color="#4B5753" bg="#fff" border="1px solid rgba(22,35,31,0.12)" borderRadius="8px" p={3} mb={3} maxH="110px" overflowY="auto">
+                      De conformidad con la Ley Orgánica de Protección de Datos Personales (LOPDP) del Ecuador,
+                      informamos que los datos personales y de salud visual recolectados en este formulario
+                      serán tratados con la finalidad de brindar atención óptica y de salud visual, gestionar
+                      su historial clínico, y contactarlo para fines relacionados con su atención (citas,
+                      recordatorios, entrega de resultados). Sus datos no serán compartidos con terceros salvo
+                      requerimiento legal. Usted puede ejercer sus derechos de acceso, rectificación,
+                      actualización, eliminación y oposición sobre sus datos personales en cualquier momento,
+                      dirigiéndose a esta óptica.
+                    </Box>
+                  </Collapse>
+                  <Flex justify="space-between" align="center" gap={6} wrap="wrap">
+                    <Box minW={0} flex="1">
+                      <Flex align="center" gap={3} wrap="wrap">
+                        <Checkbox
+                          isChecked={formData.pt_data_consent}
+                          onChange={(e) => {
+                            setFormData((prev) => ({ ...prev, pt_data_consent: e.target.checked }));
+                            if (errors.pt_data_consent) setErrors((prev) => ({ ...prev, pt_data_consent: null }));
+                          }}
+                          colorScheme="teal"
+                          sx={{ ".chakra-checkbox__control": { borderColor: errors.pt_data_consent ? RED : "rgba(22,35,31,0.55)", bg: "#fff" }, ".chakra-checkbox__control[data-checked]": { bg: ACCENT, borderColor: ACCENT } }}
+                        >
+                          <Text fontSize="14px">He leído y acepto el tratamiento de mis datos personales conforme a la LOPDP. *</Text>
+                        </Checkbox>
+                        <Button size="xs" variant="link" color="#00806B" type="button" onClick={() => setShowDataPolicyText((v) => !v)}>
+                          {showDataPolicyText ? 'Ocultar' : 'Leer el texto completo'}
+                        </Button>
+                      </Flex>
+                      {errors.pt_data_consent && <Text fontSize="12px" color={RED} mt={1}>{errors.pt_data_consent}</Text>}
+                      <Text fontSize="12px" color={errors.branch_id ? RED : '#6B7773'} mt={1}>
+                        Sucursal: <b>{branchName || (formData.branch_id ? '' : 'sin sucursal asignada a tu usuario')}</b>
+                        {errors.branch_id && <> · {errors.branch_id}</>}
+                      </Text>
+                    </Box>
+                    {SUBMIT}
+                  </Flex>
+                </Box>
+              </Box>
+
+              {/* Sello */}
+              {stamped && (
+                <Flex position="absolute" inset={0} align="center" justify="center" pointerEvents="none" bg="rgba(241,239,230,0.6)" borderRadius="10px">
+                  <Box className="stamp-anim" animation="stampIn .45s cubic-bezier(.3,1.4,.5,1) both" border="6px solid" borderColor={ACCENT} color={ACCENT} borderRadius="12px" px={8} py={3}
+                    fontFamily={FONT_HEAD} fontWeight={800} fontSize={{ base: '34px', md: '56px' }} letterSpacing="0.04em" transform="rotate(-12deg)">
+                    {existingPatientId ? 'ACTUALIZADO' : 'REGISTRADO'}
+                  </Box>
+                </Flex>
+              )}
+            </Box>
+          </Box>
+        </Box>
+      </Box>
+    </Box>
+  );
 };
 
 export default RegisterPatientForm;

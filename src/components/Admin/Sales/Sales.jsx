@@ -368,27 +368,11 @@ const Sales = () => {
       return;
     }
 
-    await supabase.rpc("descontar_stock", {
-      p_inventario_id: mergedFormData.brand_id,
-      p_cantidad: 1,
-    });
-
-    // Registrar la salida en el historial de inventario, para que quede
-    // igual de rastreada que las entradas y ediciones manuales.
-    if (mergedFormData.brand_id) {
-      const userName = user ? `${user.firstname || ""} ${user.lastname || ""}`.trim() || user.email : "Desconocido";
-      await supabase.from("inventory_movements").insert([{
-        inventario_id: mergedFormData.brand_id,
-        brand: totals.frameName || "Armazón",
-        action: "salida por venta",
-        old_data: null,
-        new_data: { cantidad_vendida: 1 },
-        user_id: user?.id || null,
-        user_name: userName,
-      }]);
-    }
+    // El armazón NO se descuenta aquí: sigue contando en inventario hasta que el
+    // cliente retira (ver Retreats.jsx). La venta queda con stock_deducted = false.
 
     const saleDataToSave = {
+      stock_deducted: false,
       date: mergedFormData.date,
       delivery_time: mergedFormData.delivery_time,
       delivery_datetime: mergedFormData.delivery_datetime,

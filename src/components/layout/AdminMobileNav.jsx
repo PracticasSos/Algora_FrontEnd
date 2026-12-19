@@ -47,7 +47,7 @@ const AdminMobileNav = () => {
   const isSuper = Number(user?.role_id) === 4;
   const tabs = isSuper ? superadminMobileTabs : isAdminRole ? mobileTabs : Number(user?.role_id) === 3 ? vendedorMobileTabs : optometraMobileTabs;
   const homePath = homePathForRole(user?.role_id);
-  const allowed = !isSuper && Array.isArray(user?.allowed_routes) && user.allowed_routes.length > 0 ? user.allowed_routes : null;
+  const allowed = !isSuper && Number(user?.role_id) !== 1 && Array.isArray(user?.allowed_routes) && user.allowed_routes.length > 0 ? user.allowed_routes : null;
   const sections = (allowed ? adminNavSections : baseSectionsForRole(user?.role_id))
     .map((sec) => ({ ...sec, items: allowed ? sec.items.filter((i) => allowed.includes(i.path)) : sec.items }))
     .filter((sec) => sec.items.length > 0)

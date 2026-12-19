@@ -7,11 +7,12 @@ import {
   Modal, ModalOverlay, ModalContent, ModalHeader, ModalCloseButton, ModalBody, ModalFooter,
   RadioGroup, Radio, Input, Select,
 } from "@chakra-ui/react";
-import { ArrowLeft, PackageCheck, User, Package, CreditCard, Eye, MessageCircle, PenTool, DollarSign } from "lucide-react";
+import { Truck as TruckIcon, ArrowLeft, PackageCheck, User, Package, CreditCard, Eye, MessageCircle, PenTool, DollarSign } from "lucide-react";
 import SmartHeader from "../header/SmartHeader";
 import SignaturePadComponent from "./Sales/SignaturePadComponent";
 import { generatePickupReceiptPDF } from "./receipts/pickupReceiptGenerator.js";
 import { useAuth } from "../AuthContext";
+import SaleConsignmentModal from "./Consignments/SaleConsignmentModal";
 
 const ACCENT = "#00A88E";
 
@@ -45,6 +46,7 @@ const Retreats = () => {
   const [isCompleting, setIsCompleting] = useState(false);
   const [completed, setCompleted] = useState(false);
   const [receiptResult, setReceiptResult] = useState(null);
+  const [isConsignOpen, setIsConsignOpen] = useState(false);
 
   // --- Modal de confirmación de retiro + pago opcional ---
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
@@ -158,7 +160,35 @@ const Retreats = () => {
       return;
     }
 
-    setSalesData((prev) => ({ ...prev, balance: newBalance, credit: newCredit, is_completed: true }));
+    // El armazón sale del inventario recién al retirar. Si la venta se asignó a un
+    // armazón en consignación, se descuenta ese; si no, el de la venta.
+    let stockDeducted = salesData.stock_deducted !== false;
+    if (!stockDeducted && salesData.inventario_id) {
+      try {
+        let targetId = salesData.inventario_id;
+        const { data: line } = await supabase.from("consignment_lines").select("inventario_id, status").eq("sale_id", salesData.id).maybeSingle();
+        if (line && line.status !== "excluded" && line.inventario_id) targetId = line.inventario_id;
+        const { error: stockErr } = await supabase.rpc("descontar_stock", { p_inventario_id: targetId, p_cantidad: 1 });
+        if (stockErr) throw stockErr;
+        await supabase.from("sales").update({ stock_deducted: true }).eq("id", salesData.id);
+        const userName = user ? `${user.firstname || ""} ${user.lastname || ""}`.trim() || user.email : "Desconocido";
+        await supabase.from("inventory_movements").insert([{
+          inventario_id: targetId,
+          brand: salesData.inventario?.brand || "Armazón",
+          action: "salida por retiro",
+          old_data: null,
+          new_data: { cantidad_retirada: 1, venta: salesData.id },
+          user_id: user?.id || null,
+          user_name: userName,
+        }]);
+        stockDeducted = true;
+      } catch (err) {
+        console.error("No se pudo descontar el stock al retirar:", err);
+        toast({ title: "Retiro hecho, pero el stock no se descontó", description: "Ajusta la cantidad a mano en Inventario.", status: "warning", duration: 7000, isClosable: true });
+      }
+    }
+
+    setSalesData((prev) => ({ ...prev, balance: newBalance, credit: newCredit, is_completed: true, stock_deducted: stockDeducted }));
     toast({ title: "Retiro completado", status: "success", duration: 3000, isClosable: true });
     setCompleted(true);
 
@@ -273,6 +303,16 @@ const Retreats = () => {
                 <InfoRow label="Armazón" value={salesData.inventario?.brand} />
                 <InfoRow label="Luna" value={salesData.lens?.lens_type} />
               </SimpleGrid>
+              {Number(user?.role_id) === 1 && (
+                <Button size="sm" variant="outline" borderRadius="full" leftIcon={<TruckIcon size={14} />} mb={6} onClick={() => setIsConsignOpen(true)}>
+                  Conciliación de proveedor
+                </Button>
+              )}
+              <SaleConsignmentModal
+                isOpen={isConsignOpen}
+                onClose={() => setIsConsignOpen(false)}
+                sale={{ ...salesData, frameName: salesData.inventario?.brand, branchName: salesData.branchs?.name }}
+              />
 
               {salesData.rx_final && (
                 <>

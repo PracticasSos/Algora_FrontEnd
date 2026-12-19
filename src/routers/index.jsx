@@ -41,6 +41,7 @@ import SupportRequest from "../components/Admin/Support/SupportRequest.jsx";
 import TenantPayments from "../components/SuperAdmin/TenantPayments.jsx";
 import PlansManager from "../components/SuperAdmin/PlansManager.jsx";
 import SupportInbox from "../components/SuperAdmin/SupportInbox.jsx";
+import Consignments from "../components/Admin/Consignments/Consignments.jsx";
 import SaleDetail from "../components/Admin/SaleDetail.jsx";
 import PrintCertificate from "../components/Admin/certificate/PrintCertificate.jsx";
 import UploadLogo from "../components/Admin/certificate/UploadLogo.jsx";
@@ -87,6 +88,7 @@ const AppRouter = () => {
             <Route path="/optometra" element={<OptometraDashBoard />} />
             <Route path="/list-patients" element={<ListPatients />} />
             <Route path="/list-inventory" element={<Armazones />}></Route>
+            <Route path="/consignments" element={<Consignments />}></Route>
             <Route path="/treatments" element={<Treatments />}></Route>
             <Route path="/branch" element={<Branch />}></Route>
             <Route path="/list-branch" element={<ListBranch />}></Route>

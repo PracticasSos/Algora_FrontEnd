@@ -110,6 +110,22 @@ const SaleDetail = () => {
     if (error) {
       toast({ title: "Error", description: "No se pudo revertir el retiro.", status: "error", duration: 5000, isClosable: true });
     } else {
+      // El armazón vuelve al inventario (aún no está entregado)
+      if (sale?.stock_deducted !== false && sale?.inventario_id) {
+        try {
+          let targetId = sale.inventario_id;
+          const { data: line } = await supabase.from("consignment_lines").select("inventario_id, status").eq("sale_id", saleId).maybeSingle();
+          if (line && line.status !== "excluded" && line.inventario_id) targetId = line.inventario_id;
+          const { data: inv } = await supabase.from("inventario").select("quantity").eq("id", targetId).single();
+          await supabase.from("inventario").update({ quantity: (Number(inv?.quantity) || 0) + 1 }).eq("id", targetId);
+          await supabase.from("sales").update({ stock_deducted: false }).eq("id", saleId);
+          await supabase.from("inventory_movements").insert([{
+            inventario_id: targetId, brand: sale.inventario?.brand || "Armazón", action: "reingreso por deshacer retiro",
+            old_data: null, new_data: { cantidad: 1, venta: Number(saleId) }, user_id: user?.id || null,
+            user_name: user ? `${user.firstname || ""} ${user.lastname || ""}`.trim() || user.email : "Desconocido",
+          }]);
+        } catch (e) { console.error("No se pudo reingresar el stock:", e); }
+      }
       toast({ title: "Retiro revertido", description: "El producto vuelve a aparecer como pendiente en Retiros.", status: "success", duration: 4000, isClosable: true });
       fetchSale();
     }

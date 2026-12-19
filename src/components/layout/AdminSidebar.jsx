@@ -36,7 +36,7 @@ const AdminSidebar = () => {
 
   const baseSections = baseSectionsForRole(user?.role_id);
   const homePath = homePathForRole(user?.role_id);
-  const hasCustomPermissions = Number(user?.role_id) !== 4 && Array.isArray(user?.allowed_routes) && user.allowed_routes.length > 0;
+  const hasCustomPermissions = ![1, 4].includes(Number(user?.role_id)) && Array.isArray(user?.allowed_routes) && user.allowed_routes.length > 0;
   // Con permisos asignados, el catálogo completo manda: se muestra todo lo que el admin le dio.
   const permissionSource = adminNavSections;
   const filteredSections = hasCustomPermissions

@@ -78,6 +78,7 @@ export const adminNavSections = [
       { label: "Armazones", path: "/inventory", icon: FiPackage },
       { label: "Lunas", path: "/list-lens", icon: FiEye },
       { label: "Tratamientos", path: "/treatments", icon: FiTool },
+      { label: "Consignaciones", path: "/consignments", icon: FiTruck },
       { label: "Sucursal", path: "/branch", icon: FiMapPin },
     ],
   },

@@ -180,11 +180,35 @@ const CashClousure = () => {
   // El valor real de Datafast en un rango es la suma de todas las
   // conciliaciones guardadas día por día — esto es lo que de verdad llegó
   // al banco, no lo que muestran las ventas en bruto.
-  const datafastNetReconciled = settlements.reduce((sum, s) => sum + (Number(s.net_amount) || 0), 0);
-  const daysWithSales = new Set(sales.filter((s) => (s.payment_in || "").toLowerCase() === "datafast").map((s) => s.date)).size;
-  const daysReconciled = settlements.length;
+  // Datafast se evalúa DÍA por día: si el día está conciliado (y el bruto
+  // guardado coincide con lo cobrado ese día) cuenta el monto real; si no,
+  // cuenta lo cobrado en bruto. Así un día sin conciliar o con un cobro
+  // nuevo nunca desaparece de la caja.
+  const localDayOf = (iso) => {
+    const d = new Date(iso);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  const datafastGrossByDay = {};
+  abonos.forEach((a) => {
+    if ((a.payment_method || "").toLowerCase() !== "datafast") return;
+    const day = localDayOf(a.paid_at);
+    datafastGrossByDay[day] = (datafastGrossByDay[day] || 0) + (Number(a.amount) || 0);
+  });
+  const settlementByDay = {};
+  settlements.forEach((st) => { settlementByDay[st.settlement_date] = st; });
+  let datafastNet = 0;
+  let daysReconciled = 0;
+  const daysWithSales = Object.keys(datafastGrossByDay).length;
+  Object.entries(datafastGrossByDay).forEach(([day, gross]) => {
+    const st = settlementByDay[day];
+    if (st && Math.abs((Number(st.gross_amount) || 0) - gross) < 0.005) {
+      datafastNet += Number(st.net_amount) || 0;
+      daysReconciled += 1;
+    } else {
+      datafastNet += gross;
+    }
+  });
   const fullyReconciled = daysWithSales > 0 && daysReconciled >= daysWithSales;
-  const datafastNet = daysReconciled > 0 ? datafastNetReconciled : datafastGross;
 
   const balancePorMetodo = {
     efectivo: abonosPorMetodo.efectivo - egresosPorMetodo.efectivo - refundsPorMetodo.efectivo,

@@ -46,53 +46,85 @@ const DatafastReconciliation = () => {
     if (!error) setBranches(data || []);
   };
 
+  // Día LOCAL (no UTC) en que se cobró: así coincide con el Cierre Diario.
+  const localDay = (iso) => {
+    const d = new Date(iso);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+
+  // Trae TODOS los cobros con tarjeta (supabase corta en 1000 filas por consulta).
+  const fetchDatafastAbonos = async () => {
+    const rows = [];
+    const STEP = 1000;
+    for (let from = 0; ; from += STEP) {
+      let q = supabase
+        .from("abono_payments")
+        .select("id, sale_id, amount, payment_method, paid_at, sales!inner(id, total, branchs_id, is_refund, branchs(name), patients(pt_firstname, pt_lastname))")
+        .eq("payment_method", "datafast")
+        .order("paid_at", { ascending: false })
+        .range(from, from + STEP - 1);
+      if (selectedBranch) q = q.eq("sales.branchs_id", selectedBranch);
+      const { data, error } = await q;
+      if (error) throw error;
+      rows.push(...(data || []));
+      if (!data || data.length < STEP) break;
+    }
+    return rows;
+  };
+
   const fetchAll = async () => {
     setLoading(true);
     try {
-      let salesQuery = supabase
-        .from("sales")
-        .select("id, date, total, branchs_id, branchs(name), patients(pt_firstname, pt_lastname)")
-        .eq("payment_in", "datafast")
-        .eq("is_refund", false);
-      if (selectedBranch) salesQuery = salesQuery.eq("branchs_id", selectedBranch);
-
       let settlementsQuery = supabase.from("datafast_settlements").select("*");
       if (selectedBranch) settlementsQuery = settlementsQuery.eq("branchs_id", selectedBranch);
 
-      const [salesRes, settlementsRes] = await Promise.all([salesQuery, settlementsQuery]);
-
-      if (salesRes.error) throw salesRes.error;
+      const [abonos, settlementsRes] = await Promise.all([fetchDatafastAbonos(), settlementsQuery]);
       if (settlementsRes.error) throw settlementsRes.error;
 
-      // Agrupar ventas datafast por sucursal + día, guardando también cada
-      // venta individual (paciente y monto) para poder mostrar el detalle.
+      // La conciliación se arma con lo que REALMENTE se cobró con tarjeta
+      // (abonos y pagos de saldo), por sucursal y día de cobro — no con el
+      // total de la venta. Así un saldo pagado con Datafast semanas después
+      // también aparece aquí, el día en que se pasó la tarjeta.
       const groups = {};
-      (salesRes.data || []).forEach((s) => {
-        const key = `${s.branchs_id}_${s.date}`;
+      abonos.forEach((a) => {
+        const sale = a.sales;
+        const day = localDay(a.paid_at);
+        const key = `${sale.branchs_id}_${day}`;
         if (!groups[key]) {
-          groups[key] = { branchs_id: s.branchs_id, branchName: s.branchs?.name || "—", date: s.date, gross: 0, count: 0, sales: [] };
+          groups[key] = { branchs_id: sale.branchs_id, branchName: sale.branchs?.name || "—", date: day, gross: 0, count: 0, sales: [] };
         }
-        groups[key].gross += Number(s.total) || 0;
+        const amount = Number(a.amount) || 0;
+        groups[key].gross += amount;
         groups[key].count += 1;
         groups[key].sales.push({
-          id: s.id,
-          total: Number(s.total) || 0,
-          patientName: `${s.patients?.pt_firstname || ""} ${s.patients?.pt_lastname || ""}`.trim() || "Sin paciente",
+          id: a.id,
+          saleId: sale.id,
+          total: amount,
+          time: new Date(a.paid_at).toLocaleTimeString("es-EC", { hour: "2-digit", minute: "2-digit" }),
+          patientName: `${sale.patients?.pt_firstname || ""} ${sale.patients?.pt_lastname || ""}`.trim() || "Sin paciente",
         });
       });
 
       const settlementsMap = {};
-      (settlementsRes.data || []).forEach((s) => {
-        settlementsMap[`${s.branchs_id}_${s.settlement_date}`] = s;
+      (settlementsRes.data || []).forEach((st) => {
+        settlementsMap[`${st.branchs_id}_${st.settlement_date}`] = st;
       });
 
       const pendingList = [];
       const reconciledList = [];
 
       Object.entries(groups).forEach(([key, group]) => {
+        group.gross = Math.round(group.gross * 100) / 100;
         const settlement = settlementsMap[key];
         if (settlement) {
-          reconciledList.push({ ...group, key, net: Number(settlement.net_amount), settlementId: settlement.id });
+          const savedGross = Number(settlement.gross_amount) || 0;
+          if (Math.abs(savedGross - group.gross) < 0.005) {
+            reconciledList.push({ ...group, key, net: Number(settlement.net_amount), settlementId: settlement.id });
+          } else {
+            // Se conciliaron $X ese día, pero después entró otro cobro con tarjeta
+            // (o cambió): vuelve a pendiente para confirmar el nuevo real.
+            pendingList.push({ ...group, key, changed: true, prevGross: savedGross, prevNet: Number(settlement.net_amount) });
+          }
         } else {
           pendingList.push({ ...group, key });
         }
@@ -167,7 +199,7 @@ const DatafastReconciliation = () => {
         <Collapse in={expandedKey === group.key} animateOpacity>
           <Box p={3} bg={detailBg} borderTop={`1px dashed ${borderColor}`}>
             <Text fontSize="10px" color={subtitleColor} textTransform="uppercase" mb={2}>
-              {group.count} venta{group.count !== 1 ? "s" : ""} ese día
+              {group.count} cobro{group.count !== 1 ? "s" : ""} con tarjeta ese día
             </Text>
             <VStack align="stretch" spacing={1}>
               {group.sales.map((s) => (
@@ -175,6 +207,7 @@ const DatafastReconciliation = () => {
                   <HStack spacing={1}>
                     <Icon as={User} boxSize="11px" color={subtitleColor} />
                     <Text>{s.patientName}</Text>
+                    <Text color={subtitleColor}>· Venta #{s.saleId} · {s.time}</Text>
                   </HStack>
                   <Text fontWeight="semibold">{formatMoney(s.total)}</Text>
                 </HStack>
@@ -228,7 +261,7 @@ const DatafastReconciliation = () => {
                     Conciliación de Datafast
                   </Heading>
                   <Text fontSize="xs" color={subtitleColor}>
-                    Registra el monto real cuando llegue a la cuenta — puede tardar días o meses, no hay apuro.
+                    Cada cobro con tarjeta (abonos y pagos de saldo) aparece el día en que se pasó. Registra el monto real cuando llegue a la cuenta — puede tardar días o meses.
                   </Text>
                 </VStack>
               </HStack>
@@ -272,7 +305,7 @@ const DatafastReconciliation = () => {
                             <Th w="30px"></Th>
                             <Th color={subtitleColor}>Fecha</Th>
                             <Th color={subtitleColor}>Sucursal</Th>
-                            <Th color={subtitleColor} textAlign="center">Ventas</Th>
+                            <Th color={subtitleColor} textAlign="center">Cobros</Th>
                             <Th color={subtitleColor} textAlign="right">Bruto</Th>
                             <Th color={subtitleColor}>Monto real</Th>
                             <Th color={subtitleColor}></Th>
@@ -292,7 +325,14 @@ const DatafastReconciliation = () => {
                                   />
                                 </Td>
                                 <Td>{new Date(`${group.date}T00:00:00`).toLocaleDateString("es-EC", { day: "2-digit", month: "short", year: "numeric" })}</Td>
-                                <Td>{group.branchName}</Td>
+                                <Td>
+                                  {group.branchName}
+                                  {group.changed && (
+                                    <Text fontSize="10px" color="orange.400">
+                                      Entró otro cobro: antes {formatMoney(group.prevGross)} bruto / {formatMoney(group.prevNet)} real
+                                    </Text>
+                                  )}
+                                </Td>
                                 <Td textAlign="center"><Badge borderRadius="full" px={2}>{group.count}</Badge></Td>
                                 <Td textAlign="right" fontWeight="semibold">{formatMoney(group.gross)}</Td>
                                 <Td>

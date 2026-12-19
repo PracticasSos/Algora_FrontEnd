@@ -37,7 +37,7 @@ const PatientRecords = () => {
   const [abonos, setAbonos] = useState([]);
   const [egresos, setEgresos] = useState([]);
   const [refunds, setRefunds] = useState([]);
-  const [settlement, setSettlement] = useState(null); // conciliación de datafast ya guardada, si existe
+  const [settlementRaw, setSettlement] = useState(null); // conciliación de datafast ya guardada, si existe
 
   const toast = useToast();
   const today = todayStr();
@@ -170,6 +170,12 @@ const PatientRecords = () => {
   });
 
   const datafastGross = abonosPorMetodo.datafast;
+  // La conciliación solo vale si el bruto guardado coincide con lo cobrado hoy
+  // con tarjeta. Si después entró otro cobro (p. ej. un saldo pagado con
+  // Datafast), el día vuelve a "sin conciliar" y se cuenta completo, para no
+  // dejar plata fuera de la caja.
+  const settlement =
+    settlementRaw && Math.abs((Number(settlementRaw.gross_amount) || 0) - datafastGross) < 0.005 ? settlementRaw : null;
   const datafastNet = settlement ? Number(settlement.net_amount) : datafastGross;
   const datafastFee = settlement ? datafastGross - datafastNet : 0;
 
